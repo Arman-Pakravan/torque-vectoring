@@ -1,35 +1,27 @@
-"""Milestone 1 validation: does the integrator reproduce a known answer?
-
-The system under test is a mass on a spring, which has an exact solution
-we can compare against. If RK4 matches it, the integrator is trustworthy
-and no later bug needs to be blamed on it.
-"""
+# M1 validation. A mass on a spring has an exact solution, so if RK4 tracks it
+# the integrator is trustworthy and nothing later can be blamed on it.
 
 import numpy as np
 import matplotlib.pyplot as plt
 
 from vehicle.integrator import simulate, rk4_step, euler_step
 
-# --- the system -----------------------------------------------------------
-M = 1.0                      # mass [kg]
-K = 4.0                      # spring stiffness [N/m]
-OMEGA = np.sqrt(K / M)       # natural frequency [rad/s]
+M = 1.0                     # kg
+K = 4.0                     # N/m
+OMEGA = np.sqrt(K / M)
 
-X0 = np.array([1.0, 0.0])    # start 1 m from rest position, not moving
+X0 = np.array([1.0, 0.0])   # 1 m from the rest position, not moving
 
-T_END = 10.0                 # [s]
-DT = 0.01                    # [s]
+T_END = 10.0
+DT = 0.01
 
 
 def spring_mass(t, x):
-    """State is [position, velocity]; return [velocity, acceleration]."""
-    position, velocity = x
-    acceleration = -(K / M) * position
-    return np.array([velocity, acceleration])
+    pos, vel = x
+    return np.array([vel, -(K / M) * pos])
 
 
 def analytic(t):
-    """The exact answer for these initial conditions."""
     return X0[0] * np.cos(OMEGA * t)
 
 
@@ -57,6 +49,7 @@ if __name__ == "__main__":
     ax[0].legend()
     ax[0].grid(True)
 
+    # +1e-18 keeps the log axis from choking on the zero error at t=0
     ax[1].semilogy(t, np.abs(x_rk4[:, 0] - x_exact) + 1e-18, "C0-", label="RK4")
     ax[1].semilogy(t, np.abs(x_euler[:, 0] - x_exact) + 1e-18, "C3-", label="Euler")
     ax[1].set_xlabel("Time [s]")

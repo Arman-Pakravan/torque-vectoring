@@ -1,29 +1,15 @@
-"""Fixed-step numerical integrators.
-
-The integrator knows nothing about cars, springs or physics. It only knows
-how to take a state and a function that reports rates of change, and push
-the state forward in time.
-"""
+# Fixed-step integrators. Nothing in here knows about the car - you hand it a
+# function that returns state derivatives and it steps the state forward.
 
 import numpy as np
 
 
 def euler_step(f, t, x, dt):
-    """Advance the state by one step of forward Euler.
-
-    Here only so you can see how much worse it is than RK4.
-    """
+    # Only here for the M1 comparison plot. Don't use it for anything real.
     return x + dt * f(t, x)
 
 
 def rk4_step(f, t, x, dt):
-    """Advance the state by one step of classical Runge-Kutta 4.
-
-    f  : function f(t, x) -> dx/dt, taking and returning numpy arrays
-    t  : current time [s]
-    x  : current state vector
-    dt : timestep [s]
-    """
     k1 = f(t, x)
     k2 = f(t + 0.5 * dt, x + 0.5 * dt * k1)
     k3 = f(t + 0.5 * dt, x + 0.5 * dt * k2)
@@ -32,12 +18,7 @@ def rk4_step(f, t, x, dt):
 
 
 def simulate(f, x0, t_end, dt, step=rk4_step):
-    """Run a fixed-step simulation from t = 0 to t = t_end.
-
-    Returns
-        t : array of shape (n,)          -- the time of each sample
-        x : array of shape (n, n_states) -- the state at each time
-    """
+    """Run from t=0 to t_end. Returns t (n,) and x (n, n_states)."""
     x0 = np.asarray(x0, dtype=float)
     n = int(round(t_end / dt)) + 1
     t = np.linspace(0.0, t_end, n)
