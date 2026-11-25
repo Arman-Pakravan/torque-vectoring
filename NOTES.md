@@ -14,3 +14,10 @@ ISO 8855 conventions: x fwd, y LEFT, z up, left is positive for everything.
 Hand-calculated understeer gradient = 1.452 deg/g  <-- M9 must reproduce this.
 Run with: python -m vehicle.params
 Next: M3, chassis equations driven by fake tyre forces.
+
+## M3 2026-11-23
+Chassis in vehicle/chassis.py. State is [u, v, r, X, Y, psi].
+Six sign cases pass; moment arms recovered exactly (0.80 = t/2, 1.30 = a,
+1.55 = b), so geometry is verified too, not just signs.
+Run with: python -m tests.test_chassis
+Next: M4, slip angles and slip ratios - pure geometry, no forces.
