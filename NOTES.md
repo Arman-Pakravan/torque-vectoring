@@ -21,3 +21,11 @@ Six sign cases pass; moment arms recovered exactly (0.80 = t/2, 1.30 = a,
 1.55 = b), so geometry is verified too, not just signs.
 Run with: python -m tests.test_chassis
 Next: M4, slip angles and slip ratios - pure geometry, no forces.
+
+## M4 2026-11-25
+Slip geometry in vehicle/kinematics.py. Exact checks: steer-only gives front
+alpha = delta; 10% overspeed gives kappa = 0.1; locked gives -1.
+Yaw-only puts front and rear alpha on opposite signs - the car's natural yaw
+damping. Would catch a WHEEL_POS sign error.
+Run with: python -m tests.test_kinematics
+Next: M5, linear tyres. First milestone where the car drives itself.
