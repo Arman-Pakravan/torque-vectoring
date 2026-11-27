@@ -42,3 +42,41 @@ against the settled u, not the initial one.
 Linear tyre is fiction above 5 deg slip: claims 2.9x mu*Fz at 14 deg.
 Run with: python -m tests.test_linear_tyres
 Next: M6, Pacejka. Give the tyre a limit.
+
+## M6 2026-11-26/27
+Pacejka in vehicle/tires.py. D = mu*Fz so peak = available grip; B built from
+C_ALPHA so the slope at zero slip is exactly the cornering stiffness, i.e. the
+M5 linear model is the tangent at the origin. C = 1.5, E = -2.0 chosen to put
+the peak at a sensible slip angle (front 8.6 deg, rear 6.1 deg), not fitted.
+Low-g step steer still within 0.15% of the bicycle model, so M9 is unaffected.
+Peak |ay| across 18 runs = 0.9956 g against a mu*g bound. M5 managed 1.24 g.
+Coasting car now departs at ~7 deg of steer at 20 m/s - first time it can
+lose control at all.
+Careful: r*u is NOT lateral acceleration once the car stops settling. Use
+dv + r*u. Proper constant-speed limit testing needs drive force, so M8.
+Run with: python -m tests.test_pacejka
+Next: M7, load transfer and load sensitivity.
+
+
+## M7 2026-11-27
+loads.py gives per-wheel Fz from ax and ay. tires.py gets load sensitivity:
+peak grip goes as Fz^0.85, so double the load buys 1.80x the grip, not 2x.
+That is why transfer costs grip at all.
+model.py breaks the circular dependency (transfer <- accel <- force <- load)
+with one pass at static load to estimate accel, then the real loads.
+Results: at 0.8 g the outside front carries 7277 N vs 2327 N inside. Grip lost
+to transfer is 0.27% at 0.3 g, 2.22% at 0.9 g. Limit falls 0.996 -> 0.974 g.
+Front needs 54.4% of the force and has 53.7% of the grip -> limit understeer,
+courtesy of ROLL_STIFF_FRONT = 0.55. Crossover to oversteer is at ~43%.
+Linear region untouched because B*C*D = C_ALPHA whatever happens to D.
+
+M7 fallout: two older tests broke.
+test_pacejka asserted peak = mu*Fz, which was an M6 fact superseded by load
+sensitivity. Updated to follow tires.peak_force.
+test_linear_tyres swept speed at a fixed steer angle, so the fast points were
+cornering at 0.67 g with 4 deg of slip and being compared against a
+small-angle formula. Reworked to hold ay at 0.10 g, renamed
+test_bicycle_model.py. Worst error went 0.38% -> 0.05%. The flaw was
+invisible while the tyres were linear.
+Run with: python -m tests.test_loads
+Next: M8, wheel dynamics and drive torque.

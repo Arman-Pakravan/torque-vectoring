@@ -23,12 +23,28 @@ from vehicle import params as p
 
 C_SHAPE = 1.5
 E_CURVE = -2.0
-FZ_MIN = 1.0  # N. Keeps B finite if a wheel ever goes light in M7.
+FZ_MIN = 1.0  # N. Keeps B finite if a wheel ever goes light.
+
+FZ_NOM = p.WEIGHT / 4.0   # N, average static load. Where mu is exactly MU.
+LOAD_SENS = 0.85          # exponent below 1 = grip grows slower than load
+
+
+def peak_force(fz, mu=p.MU):
+    """What the tyre can actually deliver, N.
+
+    mu*Fz would make grip proportional to load. Rubber does not work that way:
+    press harder and you get back less than your money's worth. Double the
+    load here and grip goes up 1.8x, not 2x. That is why shifting weight onto
+    two wheels costs the car grip overall, and it is most of the reason cars
+    handle the way they do.
+    """
+    fz = np.maximum(fz, FZ_MIN)
+    return mu * FZ_NOM * (fz / FZ_NOM) ** LOAD_SENS
 
 
 def magic_formula(alpha, c_alpha, fz, mu=p.MU):
     """Lateral force, N. Works on scalars or arrays, broadcasting as usual."""
-    d = mu * np.maximum(fz, FZ_MIN)
+    d = peak_force(fz, mu)
     b = c_alpha / (C_SHAPE * d)
     phi = b * alpha
     inner = phi - E_CURVE * (phi - np.arctan(phi))

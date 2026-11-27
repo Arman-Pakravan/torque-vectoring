@@ -66,12 +66,15 @@ if __name__ == "__main__":
     print(f"slope at zero slip       : front {slope_f:.0f}, rear {slope_r:.0f} N/rad "
           f"(params: {p.C_ALPHA_F:.0f}, {p.C_ALPHA_R:.0f})")
 
+    # The peak has to be whatever the tyre model says is available at that
+    # load. M6 wrote this as mu*Fz; M7's load sensitivity made that only true
+    # at the nominal load, so the check follows peak_force instead.
     a_pk_f, f_pk_f = peak_of(front)
     a_pk_r, f_pk_r = peak_of(rear)
-    assert abs(f_pk_f / (p.MU * FZ_F) - 1) < 1e-4
-    assert abs(f_pk_r / (p.MU * FZ_R) - 1) < 1e-4
+    assert abs(f_pk_f / tires.peak_force(FZ_F) - 1) < 1e-4
+    assert abs(f_pk_r / tires.peak_force(FZ_R) - 1) < 1e-4
     print(f"peak force               : front {f_pk_f:.0f}, rear {f_pk_r:.0f} N "
-          f"(mu*Fz: {p.MU * FZ_F:.0f}, {p.MU * FZ_R:.0f})")
+          f"(mu*Fz would be {p.MU * FZ_F:.0f}, {p.MU * FZ_R:.0f})")
 
     print(f"peak slip angle          : front {np.degrees(a_pk_f):.1f} deg, "
           f"rear {np.degrees(a_pk_r):.1f} deg")
@@ -104,8 +107,10 @@ if __name__ == "__main__":
     for d in steers:
         _, xs = step_steer(U0, d)
         worst = max(worst, np.max(np.abs(lateral_accel(xs, d))))
+    # mu*g is the hard ceiling. Since M7 the real limit sits a little under it,
+    # because transfer costs grip - test_loads.py is where that gets measured.
     print(f"\npeak |ay| over all runs  : {worst / p.G:.4f} g "
-          f"(bound is mu = {p.MU:.2f} g)")
+          f"(hard ceiling is mu = {p.MU:.2f} g)")
     assert worst <= p.MU * p.G * (1 + 1e-9), "car exceeded the grip limit"
     print(f"M5's linear tyres managed  1.24 g on the same road.")
 
@@ -130,9 +135,10 @@ if __name__ == "__main__":
     a = np.linspace(-0.25, 0.25, 500)
     ax[0].plot(np.degrees(a), front(a) / 1000, label="Pacejka")
     ax[0].plot(np.degrees(a), p.C_ALPHA_F * a / 1000, "--", label="M5 linear")
-    ax[0].axhline(p.MU * FZ_F / 1000, color="C3", ls=":", lw=1.5,
-                  label=f"mu*Fz = {p.MU * FZ_F / 1000:.1f} kN")
-    ax[0].axhline(-p.MU * FZ_F / 1000, color="C3", ls=":", lw=1.5)
+    pk = tires.peak_force(FZ_F)
+    ax[0].axhline(pk / 1000, color="C3", ls=":", lw=1.5,
+                  label=f"available grip = {pk / 1000:.1f} kN")
+    ax[0].axhline(-pk / 1000, color="C3", ls=":", lw=1.5)
     ax[0].plot(np.degrees(a_pk_f), f_pk_f / 1000, "ko", ms=5)
     ax[0].set_ylim(-9, 9)
     ax[0].set_xlabel("Slip angle [deg]")
@@ -146,7 +152,7 @@ if __name__ == "__main__":
                    style, color="C0", label=f"Fz = {scale * FZ_F / 1000:.1f} kN")
     ax[1].set_xlabel("Slip angle [deg]")
     ax[1].set_ylabel("Lateral force [kN]")
-    ax[1].set_title("Grip scales exactly with load. M7 makes it sublinear.")
+    ax[1].set_title("Grip grows slower than load, since M7")
     ax[1].legend()
 
     for d_deg in (2.0, 4.0, 5.5, 7.0):
