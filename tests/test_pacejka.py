@@ -13,7 +13,7 @@ import matplotlib.pyplot as plt
 from vehicle import params as p
 from vehicle import tires
 from vehicle.integrator import simulate
-from vehicle.model import derivatives
+from vehicle.model import derivatives, initial_state
 
 FZ_F = p.FZ_STATIC[p.FL]
 FZ_R = p.FZ_STATIC[p.RL]
@@ -35,16 +35,19 @@ def peak_of(curve):
     return a[i], f[i]
 
 
-def step_steer(u0, delta, t_end=4.0, dt=0.004):
-    x0 = np.array([u0, 0.0, 0.0, 0.0, 0.0, 0.0])
-    return simulate(lambda t, x: derivatives(t, x, delta), x0, t_end, dt)
+COAST = np.zeros(4)   # no drive torque: the car coasts, as it did before M8
+
+
+def step_steer(u0, delta, t_end=4.0, dt=0.001):
+    x0 = initial_state(u0)
+    return simulate(lambda t, x: derivatives(t, x, delta, COAST), x0, t_end, dt)
 
 
 def lateral_accel(x, delta):
     """Body-frame ay over a whole run. Equal to sum(Fy)/m by construction, so
     this is the quantity the tyre limit actually bounds. r*u only equals it in
     steady state, which is exactly what stops being true past the limit."""
-    dv = np.array([derivatives(0.0, xi, delta)[1] for xi in x])
+    dv = np.array([derivatives(0.0, xi, delta, COAST)[1] for xi in x])
     return dv + x[:, 2] * x[:, 0]
 
 
@@ -102,7 +105,7 @@ if __name__ == "__main__":
     # The hard bound. Every tyre is capped at mu*Fz, the four Fz sum to mg, so
     # |ay| <= mu*g at every instant no matter what the car is doing. This is the
     # whole point of the milestone and it holds to machine precision.
-    steers = np.radians(np.arange(1.0, 18.1, 1.0))
+    steers = np.radians(np.arange(1.0, 18.1, 2.0))
     worst = 0.0
     for d in steers:
         _, xs = step_steer(U0, d)

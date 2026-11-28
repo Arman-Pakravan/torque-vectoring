@@ -15,15 +15,18 @@ import matplotlib.pyplot as plt
 
 from vehicle import params as p
 from vehicle.integrator import simulate
-from vehicle.model import derivatives
+from vehicle.model import derivatives, initial_state
 
 DT = 0.001
 AY_TARGET = 0.10 * p.G   # gentle enough that every tyre stays on its straight bit
 
 
+COAST = np.zeros(4)   # no drive torque: the car coasts, as it did before M8
+
+
 def step_steer(u0, delta, t_end=6.0, r0=0.0, dt=DT):
-    x0 = np.array([u0, 0.0, r0, 0.0, 0.0, 0.0])
-    return simulate(lambda t, x: derivatives(t, x, delta), x0, t_end, dt)
+    x0 = initial_state(u0, r0=r0)
+    return simulate(lambda t, x: derivatives(t, x, delta, COAST), x0, t_end, dt)
 
 
 def yaw_gain(u):
@@ -75,7 +78,7 @@ if __name__ == "__main__":
     u_end_sweep, gains = [], []
     for u0 in speeds:
         d = steer_for(u0, AY_TARGET)
-        _, xs = step_steer(u0, d, t_end=2.5, dt=0.004)
+        _, xs = step_steer(u0, d, t_end=2.5, dt=0.001)
         u_end_sweep.append(xs[-1, 0])
         gains.append(xs[-1, 2] / d)
     u_end_sweep, gains = np.array(u_end_sweep), np.array(gains)

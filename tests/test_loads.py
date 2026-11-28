@@ -8,7 +8,7 @@ import matplotlib.pyplot as plt
 from vehicle import loads, tires
 from vehicle import params as p
 from vehicle.integrator import simulate
-from vehicle.model import derivatives
+from vehicle.model import derivatives, initial_state
 
 FL, FR, RL, RR = p.FL, p.FR, p.RL, p.RR
 U0 = 20.0
@@ -36,9 +36,12 @@ def limit_ay(roll_front=None, tol=1e-10):
     return ay
 
 
-def step_steer(u0, delta, t_end=4.0, dt=0.004):
-    x0 = np.array([u0, 0.0, 0.0, 0.0, 0.0, 0.0])
-    return simulate(lambda t, x: derivatives(t, x, delta), x0, t_end, dt)
+COAST = np.zeros(4)   # no drive torque: the car coasts, as it did before M8
+
+
+def step_steer(u0, delta, t_end=4.0, dt=0.001):
+    x0 = initial_state(u0)
+    return simulate(lambda t, x: derivatives(t, x, delta, COAST), x0, t_end, dt)
 
 
 if __name__ == "__main__":

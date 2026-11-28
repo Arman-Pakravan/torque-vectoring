@@ -23,6 +23,12 @@ from vehicle import params as p
 
 C_SHAPE = 1.5
 E_CURVE = -2.0
+
+# Longitudinal shape. Sharper peak, reached at a smaller slip, which is how
+# real tyres behave in that direction.
+C_SHAPE_X = 1.65
+E_CURVE_X = -1.0
+
 FZ_MIN = 1.0  # N. Keeps B finite if a wheel ever goes light.
 
 FZ_NOM = p.WEIGHT / 4.0   # N, average static load. Where mu is exactly MU.
@@ -42,13 +48,18 @@ def peak_force(fz, mu=p.MU):
     return mu * FZ_NOM * (fz / FZ_NOM) ** LOAD_SENS
 
 
-def magic_formula(alpha, c_alpha, fz, mu=p.MU):
-    """Lateral force, N. Works on scalars or arrays, broadcasting as usual."""
+def magic_formula(slip, stiffness, fz, mu=p.MU, c_shape=C_SHAPE, e_curve=E_CURVE):
+    """Force, N, from a slip quantity. Works on scalars or arrays.
+
+    Used for both directions: pass a slip angle and C_ALPHA for lateral, or a
+    slip ratio and C_KAPPA for longitudinal. B is built from the stiffness so
+    the slope at zero slip is always that stiffness, whatever D does.
+    """
     d = peak_force(fz, mu)
-    b = c_alpha / (C_SHAPE * d)
-    phi = b * alpha
-    inner = phi - E_CURVE * (phi - np.arctan(phi))
-    return d * np.sin(C_SHAPE * np.arctan(inner))
+    b = stiffness / (c_shape * d)
+    phi = b * slip
+    inner = phi - e_curve * (phi - np.arctan(phi))
+    return d * np.sin(c_shape * np.arctan(inner))
 
 
 def lateral(alpha, fz=None):
@@ -56,6 +67,38 @@ def lateral(alpha, fz=None):
     if fz is None:
         fz = p.FZ_STATIC
     return magic_formula(alpha, p.C_ALPHA, fz)
+
+
+def longitudinal(kappa, fz=None):
+    """Drive and brake force per tyre, N. Same curve shape, steeper and with
+    its peak at around 10% slip instead of 8 degrees of slip angle."""
+    if fz is None:
+        fz = p.FZ_STATIC
+    return magic_formula(kappa, p.C_KAPPA, fz, c_shape=C_SHAPE_X, e_curve=E_CURVE_X)
+
+
+def combined(alpha, kappa, fz=None):
+    """Both forces at once, sharing one friction budget.
+
+    A tyre has a single contact patch and one lot of grip to spend. Work out
+    each direction on its own, then if the resultant asks for more than the
+    tyre has, scale both down to fit. That is the friction circle, and it is
+    why you cannot brake and corner at full force at the same time.
+
+    Crude in one way worth knowing: below the limit the two directions here do
+    not interact at all, where a real tyre loses a little lateral grip the
+    moment you apply any drive. Good enough for the limit behaviour this
+    project cares about, and bounded by construction.
+    """
+    if fz is None:
+        fz = p.FZ_STATIC
+    fx = longitudinal(kappa, fz)
+    fy = lateral(alpha, fz)
+
+    budget = peak_force(fz)
+    asked = np.hypot(fx, fy)
+    scale = np.minimum(1.0, budget / np.maximum(asked, 1e-9))
+    return fx * scale, fy * scale
 
 
 def linear(alpha):

@@ -51,6 +51,16 @@ C_ALPHA_F = 55000.0
 C_ALPHA_R = 65000.0
 C_ALPHA = np.array([C_ALPHA_F, C_ALPHA_F, C_ALPHA_R, C_ALPHA_R])
 
+# Longitudinal slip stiffness per tyre, N per unit slip ratio. Much steeper
+# than the cornering stiffness: a tyre reaches its longitudinal peak at around
+# 10% slip, where it takes 8 degrees of slip angle to reach the lateral one.
+C_KAPPA = 80000.0
+
+# Longitudinal slip stiffness per tyre, N per unit slip ratio. Much higher than
+# the cornering stiffness: a tyre reaches its longitudinal peak at around 10%
+# slip, where it needs 8 degrees of slip angle to reach the lateral one.
+C_KAPPA = 80000.0
+
 R_WHEEL = 0.33          # m, effective rolling radius
 I_WHEEL = 1.2           # kg m^2 per wheel, including the rotor
 T_MOTOR_MAX = 1000.0    # Nm at the wheel, after gearing

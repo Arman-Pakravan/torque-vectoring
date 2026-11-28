@@ -28,7 +28,9 @@ def wheel_to_body(f_wheel, delta):
 def derivatives(t, state, f_wheel, delta):
     # t is unused but the integrator hands it over, so it stays in the
     # signature. f_wheel is (4, 2) of [Fx, Fy] in each wheel's own frame.
-    u, v, r, _, _, psi = state
+    # Indexed rather than unpacked, because M8 bolts the wheel speeds onto the
+    # end of the state vector and the chassis does not care about them.
+    u, v, r, psi = state[0], state[1], state[2], state[5]
 
     f_body = wheel_to_body(f_wheel, delta)
     fx = f_body[:, 0].sum()

@@ -80,3 +80,22 @@ test_bicycle_model.py. Worst error went 0.38% -> 0.05%. The flaw was
 invisible while the tyres were linear.
 Run with: python -m tests.test_loads
 Next: M8, wheel dynamics and drive torque.
+
+## M8 2026-11-28
+State is now 10: [u,v,r,X,Y,psi,w_FL,w_FR,w_RL,w_RR]. Inputs are a steer angle
+and four torques, which is what a real four-motor car gives you.
+tires.py gains longitudinal force (same Magic Formula, C_KAPPA = 80000, peak
+at ~10% slip) and combined(), which scales both directions to fit one friction
+circle. maneuvers/driver.py holds speed so tests can do constant-speed runs.
+Wheel inertia acts as 44.1 kg of extra mass; ax = F/(m + 4I/R^2) to 0.1%.
+Full torque gives 0.669 g vs 0.670 predicted - MOTOR limited, not grip
+limited, exactly as params.py claimed in M2 from a totally different route.
+Limit at a held 20 m/s is 0.887 g at 9.5 deg of steer, falling to 0.868 at
+14 deg (terminal understeer). M7's 0.974 g assumed every tyre on its peak at
+once; only the outside front actually gets there (88/100/97/86%). The stranded
+grip on the other three is what torque vectoring is for.
+Settling near the limit takes ~5 s vs 0.3 s in the linear region. 2.5 s runs
+read the transient and overstated the limit by 0.05 g.
+Wheel dynamics are STIFF: need dt = 0.001, stable down to ~3 m/s.
+Run with: python -m tests.test_wheels
+Next: M9, the validation gate - skidpad and the understeer gradient.

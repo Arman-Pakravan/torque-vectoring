@@ -1,9 +1,17 @@
-# The whole plant in one function. This is what closes the loop: slip makes
-# force, force changes motion, motion changes slip.
+# The whole plant in one function.
 #
-# Everything the integrator needs to know about the car goes through here, so
-# swapping the tyre model or adding wheel dynamics in M8 means editing this
-# file and nothing else.
+# state = [u, v, r, X, Y, psi, w_FL, w_FR, w_RL, w_RR]
+# inputs = steer angle (rad) and four wheel torques (Nm), which is what a real
+# four-motor car actually gives you.
+#
+# The loop: wheel speeds and body motion set the slips, slips and loads set the
+# tyre forces, tyre forces accelerate the body and slow the wheels.
+#
+# A warning about timestep. Wheel dynamics are stiff - a wheel's slip settles
+# with a time constant of roughly I_WHEEL*u / (C_KAPPA*R^2), which at 20 m/s is
+# about 3 ms and gets shorter as the car slows. dt = 0.001 is stable down to
+# around 3 m/s; below that it needs a smaller step. This is a real property of
+# the problem, not a quirk of this code.
 
 import numpy as np
 
@@ -11,22 +19,33 @@ from vehicle import loads, tires
 from vehicle import params as p
 from vehicle.chassis import derivatives as chassis_derivatives
 from vehicle.chassis import wheel_to_body
-from vehicle.kinematics import slips, free_rolling_omega
+from vehicle.kinematics import slips
 
 
-def derivatives(t, state, delta):
-    # Wheels are free rolling until M8 gives them their own dynamics, so the
-    # slip ratios come back as zero and there is no longitudinal tyre force.
-    alpha, _ = slips(state, free_rolling_omega(state, delta), delta)
+def derivatives(t, state, delta, torque):
+    omega = state[6:10]
+    alpha, kappa = slips(state, omega, delta)
 
     # Load transfer depends on acceleration, acceleration depends on tyre
-    # force, and tyre force depends on load. Break the loop by taking one pass
-    # at static load purely to estimate the accelerations, then doing it
-    # properly with the loads that estimate implies. Sum(F)/m is the right
-    # acceleration to use here: it is what the CG actually feels.
-    guess = np.column_stack((np.zeros(4), tires.lateral(alpha, p.FZ_STATIC)))
-    body = wheel_to_body(guess, delta)
+    # force, and tyre force depends on load. One pass at static load gives an
+    # acceleration estimate; the second pass uses the loads it implies.
+    fx0, fy0 = tires.combined(alpha, kappa, p.FZ_STATIC)
+    body = wheel_to_body(np.column_stack((fx0, fy0)), delta)
     fz = loads.vertical(body[:, 0].sum() / p.MASS, body[:, 1].sum() / p.MASS)
 
-    f_wheel = np.column_stack((np.zeros(4), tires.lateral(alpha, fz)))
-    return chassis_derivatives(t, state, f_wheel, delta)
+    fx, fy = tires.combined(alpha, kappa, fz)
+    chassis_dot = chassis_derivatives(t, state, np.column_stack((fx, fy)), delta)
+
+    # Each wheel is its own flywheel: the motor spins it up, the ground's
+    # reaction to the force it is making slows it down.
+    omega_dot = (torque - fx * p.R_WHEEL) / p.I_WHEEL
+
+    return np.concatenate((chassis_dot, omega_dot))
+
+
+def initial_state(u0, delta=0.0, v0=0.0, r0=0.0):
+    """A car rolling straight at u0 with every tyre at zero slip ratio."""
+    x = np.zeros(10)
+    x[0], x[1], x[2] = u0, v0, r0
+    x[6:10] = u0 / p.R_WHEEL
+    return x
