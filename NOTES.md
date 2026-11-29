@@ -99,3 +99,20 @@ read the transient and overstated the limit by 0.05 g.
 Wheel dynamics are STIFF: need dt = 0.001, stable down to ~3 m/s.
 Run with: python -m tests.test_wheels
 Next: M9, the validation gate - skidpad and the understeer gradient.
+
+
+## M9 2026-11-28  *** VALIDATION GATE PASSED ***
+Constant-radius skidpad, R = 50 m, eleven steady-state points.
+maneuvers/skidpad.py runs it; driver.py gains steer_for_radius (PI on yaw
+rate, feedforward is pure Ackermann L/R with NO understeer term, so the
+measurement is not circular).
+Ackermann intercept : 3.2634 deg vs 3.2659 hand  -> 0.07 %
+Understeer gradient : 1.4753 deg/g vs 1.4522 hand -> 1.59 %   (gate was 10%)
+Residual is the fit window, not error: fitting below 0.2 g gives 1.02%.
+K_US is the ay->0 slope and any finite window catches some of the bend.
+Local gradient is flat to ~0.5 g then goes 8x steeper - load transfer
+compounding. A bicycle model predicts a straight line forever.
+Limit 0.878 g vs M8's 0.887 g by a completely different method.
+The plant is now validated. Anything odd from here is the controller.
+Run with: python -m tests.test_skidpad
+Next: M10, maneuver library and a path-following driver.
