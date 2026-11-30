@@ -116,3 +116,28 @@ Limit 0.878 g vs M8's 0.887 g by a completely different method.
 The plant is now validated. Anything odd from here is the controller.
 Run with: python -m tests.test_skidpad
 Next: M10, maneuver library and a path-following driver.
+
+
+## M10 2026-11-28
+maneuvers/lane_change.py has ISO 3888-2 (looked up, not remembered): 61 m,
+sections 12/13.5/11/12.5/12, widths 1.1b+0.25 / b+1 / 1.3b+0.25 (min 3 m),
+offset 3.5 m. With b = 1.85 that is 21.8 cm clearance each side in lane 1.
+Cone check uses all four body corners - yaw makes them sweep wider than the CG.
+driver.py gains pure_pursuit (lookahead 0.20u + 3.0), step and sine_dwell.
+maneuvers/run.py is the single rig everything uses from here, with a
+controller= hook for Phase 3.
+
+Two bugs the plots caught:
+ - first reference path crammed 3.5 m into the 13.5 m gap: 7.7 m radius, 1.9 g
+   at 12 m/s on a 0.89 g car. Undrivable. Widened transitions to 16 m, starting
+   inside the entry lane like a real driver. Still needs 1.16 g - the reference
+   is a GUIDE, the cones are the test.
+ - sine_dwell never stopped; FMVSS 126 is one cycle then done.
+
+r*u is NOT lateral acceleration in a transient. Reported 6 g before the fix.
+Third time this has bitten (M6, M8, M10). Use dv/dt + r*u.
+
+Clean to 14.0 m/s (50 km/h), cone by 0.06 m at 16, by 1.02 m at 18.
+Peak sideslip bottoms out at 14 m/s then climbs - earliest sign of trouble.
+Run with: python -m tests.test_maneuvers
+Next: M11, find the baseline car's real edge.

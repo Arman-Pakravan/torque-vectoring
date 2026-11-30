@@ -36,6 +36,11 @@ TRACK_F = 1.60      # m
 TRACK_R = 1.60      # m
 H_CG = 0.50         # m
 
+# Body box, for working out whether a cone got hit. Measured from the CG.
+VEHICLE_WIDTH = 1.85    # m, excluding mirrors, which is what ISO 3888 wants
+FRONT_OVERHANG = 0.85   # m ahead of the front axle
+REAR_OVERHANG = 1.00    # m behind the rear axle
+
 # [x, y] of each wheel in the body frame, in wheel order. Fronts sit at +A and
 # rears at -B: A and B are lengths, these are coordinates.
 WHEEL_POS = np.array([
