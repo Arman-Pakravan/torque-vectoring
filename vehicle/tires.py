@@ -62,22 +62,23 @@ def magic_formula(slip, stiffness, fz, mu=p.MU, c_shape=C_SHAPE, e_curve=E_CURVE
     return d * np.sin(c_shape * np.arctan(inner))
 
 
-def lateral(alpha, fz=None):
+def lateral(alpha, fz=None, mu=p.MU):
     """All four tyres at once, in wheel order. M7 starts passing a live fz."""
     if fz is None:
         fz = p.FZ_STATIC
-    return magic_formula(alpha, p.C_ALPHA, fz)
+    return magic_formula(alpha, p.C_ALPHA, fz, mu)
 
 
-def longitudinal(kappa, fz=None):
+def longitudinal(kappa, fz=None, mu=p.MU):
     """Drive and brake force per tyre, N. Same curve shape, steeper and with
     its peak at around 10% slip instead of 8 degrees of slip angle."""
     if fz is None:
         fz = p.FZ_STATIC
-    return magic_formula(kappa, p.C_KAPPA, fz, c_shape=C_SHAPE_X, e_curve=E_CURVE_X)
+    return magic_formula(kappa, p.C_KAPPA, fz, mu,
+                         c_shape=C_SHAPE_X, e_curve=E_CURVE_X)
 
 
-def combined(alpha, kappa, fz=None):
+def combined(alpha, kappa, fz=None, mu=p.MU):
     """Both forces at once, sharing one friction budget.
 
     A tyre has a single contact patch and one lot of grip to spend. Work out
@@ -89,13 +90,16 @@ def combined(alpha, kappa, fz=None):
     not interact at all, where a real tyre loses a little lateral grip the
     moment you apply any drive. Good enough for the limit behaviour this
     project cares about, and bounded by construction.
+
+    mu may be a scalar or four values, one per wheel. Four is how you get a
+    mu-split surface: ice down one side of the car, dry tarmac down the other.
     """
     if fz is None:
         fz = p.FZ_STATIC
-    fx = longitudinal(kappa, fz)
-    fy = lateral(alpha, fz)
+    fx = longitudinal(kappa, fz, mu)
+    fy = lateral(alpha, fz, mu)
 
-    budget = peak_force(fz)
+    budget = peak_force(fz, mu)
     asked = np.hypot(fx, fy)
     scale = np.minimum(1.0, budget / np.maximum(asked, 1e-9))
     return fx * scale, fy * scale
