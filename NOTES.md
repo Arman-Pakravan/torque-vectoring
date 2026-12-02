@@ -200,3 +200,54 @@ Two metrics for Phase 3 now: max clean speed (coarse) and rms yaw error
 (sensitive, moves first while tuning).
 Run with: python -m tests.test_reference
 Next: M13, PI controller and a naive torque split. First real result.
+
+
+
+## M13 2026-12-01
+control/pi.py: PI on yaw rate error with anti-windup. control/allocation.py:
+naive left-right split, Mz = 2*t*T/R inverted. run.py now carries controller
+states through the integrator (n_states attribute) - a PI accumulating on
+every call would be wrong, RK4 evaluates the derivative 4x per step at four
+different states.
+
+RESULTS vs the M11 baseline:
+  rms yaw error at 15.61 m/s : 6.94 -> 0.84 deg/s   (88 % better)
+  peak yaw error             : 18.79 -> 2.15 deg/s
+  fastest clean, dry         : 15.61 -> 16.55 m/s   (+6.0 %, 56.2 -> 59.6 km/h)
+  fastest clean, wet         : 13.66 -> 13.97 m/s   (+2.3 %)
+  FMVSS 126 wet 3.5x and 6.5x: FAIL unstable -> PASS
+  sideslip, wet 3.5x         : 16.6 -> 3.7 deg
+FMVSS was meant to be a guard for Phase 3; the controller fixed it instead.
+The car now passes the regulation that made ESC mandatory in the US, and
+without the controller it does not.
+
+Gains: kp = 150000, ki = 300000 Nm per (rad/s). Loop time constant Izz/kp is
+about 20 ms, well inside the car's own ~300 ms yaw response.
+
+Tuning finding worth keeping. At factor = 1.0 the controller is so obedient it
+FAILS FMVSS on RESPONSIVENESS (1.71 m vs the 1.83 m minimum) - stable, but too
+slow to get out of the way. Cause: mu*g/u is the STEADY-STATE yaw rate limit,
+and in a transient the car can carry more without running out of grip, because
+ay = dv/dt + r*u and not r*u alone. Trade-off:
+  factor   dry m/s   FMVSS wet 3.5x
+   1.0      16.47    1.71 m / 1.7 deg / unresponsive
+   1.2      16.55    1.87 m / 3.7 deg / PASS      <- chosen, least sideslip
+   1.4      16.55    1.97 m / 6.3 deg / PASS
+   1.6      16.55    2.03 m / 8.8 deg / PASS
+
+Why only +6 % on the lane change: peak vectoring demand is 825 Nm of the 1000
+available, so the MOTORS are not the limit. The torque is not turning into
+force, because at the limit the outside wheels have already spent their grip
+laterally and have nothing left for a longitudinal demand. The naive split
+does not know that - it just asks all four wheels for the same magnitude.
+That is exactly M15's job.
+
+Plot trap, applies to every before/after figure from here (M14, M15, M16 all
+produce one). The driver is closed loop, so the controlled car takes a
+different line, sees different steer angles, and is therefore asked for a
+DIFFERENT reference. Drawing one reference against both runs' actuals makes
+the controller look like it is missing a target that was never set for it.
+Each run must be plotted against its own reference.
+
+Run with: python -m tests.test_pi
+Next: M14, gain-scheduled LQR.

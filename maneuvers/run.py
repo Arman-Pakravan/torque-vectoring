@@ -2,9 +2,18 @@
 # from here on - the baseline runs in M11, every controller in Phase 3 - goes
 # through this, so comparisons are always like for like.
 #
-# controller(t, state, delta) -> four extra torques, added on top of whatever
-# the speed hold is asking for. That is the hook Phase 3 plugs into. None means
-# the bare car.
+# A controller is a callable
+#
+#     controller(t, state, delta, z) -> (four extra torques, dz/dt)
+#
+# with an n_states attribute saying how many internal states it carries. Those
+# ride on the end of the state vector and go through the same integrator as
+# everything else, which matters: a PI that accumulated its integral on every
+# call would be wrong, because RK4 evaluates the derivative four times per step
+# at four different states.
+#
+# Columns 0..9 of the returned array are always the car, so every analysis
+# function here works whether a controller was fitted or not.
 
 import numpy as np
 
@@ -18,14 +27,25 @@ DT = 0.001
 
 
 def _run(steer_of, u0, t_end, hold, dt, controller, mu):
-    def f(t, x):
-        delta = steer_of(t, x)
-        torque = speed_hold(x, hold if hold is not None else u0)
-        if controller is not None:
-            torque = torque + controller(t, x, delta)
-        return derivatives(t, x, delta, torque, mu)
+    n = getattr(controller, "n_states", 0) if controller is not None else 0
+    z0 = np.concatenate((initial_state(u0), np.zeros(n)))
+    target = hold if hold is not None else u0
 
-    return simulate(f, initial_state(u0), t_end, dt)
+    def f(t, z):
+        x = z[:10]
+        delta = steer_of(t, x)
+        torque = speed_hold(x, target)
+        dz = np.zeros(n)
+        if controller is not None:
+            extra, dz = controller(t, x, delta, z[10:])
+            torque = torque + extra
+        # Motors have limits, and the vectoring command does not know what the
+        # speed hold already asked for. Clipping the sum is the physical truth;
+        # M15 is where the controller learns to live inside it on purpose.
+        torque = np.clip(torque, -p.T_MOTOR_MAX, p.T_MOTOR_MAX)
+        return np.concatenate((derivatives(t, x, delta, torque, mu), dz))
+
+    return simulate(f, z0, t_end, dt)
 
 
 def step_steer(u0, amplitude, t_end=6.0, dt=DT, hold=None, controller=None,
