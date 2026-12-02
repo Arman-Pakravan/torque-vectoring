@@ -141,3 +141,62 @@ Clean to 14.0 m/s (50 km/h), cone by 0.06 m at 16, by 1.02 m at 18.
 Peak sideslip bottoms out at 14 m/s then climbs - earliest sign of trouble.
 Run with: python -m tests.test_maneuvers
 Next: M11, find the baseline car's real edge.
+
+
+
+## M11 2026-11-30
+mu is now an input to the tyre model and the plant, scalar or four values
+(per-wheel, for the mu-split runs in M17).
+
+*** BASELINE NUMBERS. Everything in Phase 3 is measured against these. ***
+  ISO 3888-2 fastest clean entry speed
+    mu 1.00 dry    15.61 m/s  (56.2 km/h)   <- THE headline number
+    mu 0.80 damp   14.91
+    mu 0.60 wet    13.66
+    mu 0.50 greasy 12.48
+    mu 0.35 snow    9.83
+  FMVSS 126 at 80 km/h: dry PASSES at 3.5x and 6.5x; wet (mu 0.5) FAILS both
+    stability criteria, 16.6 deg of sideslip.
+
+Settled before measuring: at 15.91 m/s some tyre is at 99%+ of budget for 73%
+of the course, so the CAR is the limit, not the pure-pursuit driver. If the
+driver had been the limit, Phase 3 would be measuring nothing.
+Peak ay in the manoeuvre is 0.796 g vs 0.887 g steady - a transient never
+reaches the steady figure (rotating force vector, unsettled load transfer,
+some budget spent holding speed).
+
+Dry FMVSS pass is because the car understeers - the test catches spins and
+ploughing is not spinning. Treat it as a GUARD for Phase 3, not a target.
+Added the 1.83 m responsiveness criterion: without it a car passes the
+stability ratios by not turning at all (mu 0.3, 6.5x did exactly that).
+
+Bisections use dt = 0.002, verified identical to 0.001 and half the runtime.
+Run with: python -m tests.test_baseline
+Next: M12, reference yaw rate and the error signal. Phase 3 begins.
+
+## M12 2026-12-01   Phase 3 begins
+control/reference.py: the yaw rate the driver is asking for, clipped to what
+the road can give. No controller yet.
+The reference is deliberately the LINEAR car - a driver's mental model of a
+car is linear, and the controller's job is to make the real one behave like
+that model for as long as physics allows. Everything M6-M9 added (saturation,
+load transfer, the gradient going 8x steeper) is the DISTURBANCE, not part of
+the reference.
+Clip: cap = factor * mu * g / u. At 20 m/s dry, 0.5 rad of steer asks for
+148 deg/s and the road has 28. A controller chasing that saturates every tyre
+and makes things worse. factor < 1 available since mu*g assumes every tyre on
+its peak at once, which M8 showed never happens.
+
+Tracking through ISO 3888-2:
+  12.00 m/s clean  rms 3.39 deg/s  peak  8.05  clipped  0.0%
+  15.61 m/s clean  rms 6.94 deg/s  peak 18.79  clipped 15.3%   <- M13's target
+  17.10 m/s cones  rms 7.92 deg/s  peak 23.72  clipped 35.7%
+
+Error is spread evenly, NOT concentrated at the exit (9.61 vs 9.10 deg/s over
+the two swerves). Position error is the double integral of yaw error, so a
+steady gap in rate becomes a growing gap in metres - which is why it is always
+one of the last cones that gets hit.
+Two metrics for Phase 3 now: max clean speed (coarse) and rms yaw error
+(sensitive, moves first while tuning).
+Run with: python -m tests.test_reference
+Next: M13, PI controller and a naive torque split. First real result.

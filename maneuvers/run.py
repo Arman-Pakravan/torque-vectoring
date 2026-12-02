@@ -135,3 +135,12 @@ def fmvss126_result(t, x):
         "passes": bool(r1 <= 0.35 and r2 <= 0.20 and disp >= 1.83),
         "peak_sideslip": float(np.max(np.abs(np.arctan2(x[:, 1], x[:, 0])))),
     }
+
+
+def lane_change_steer(x):
+    """Steer angle at each sample of a lane-change run.
+
+    Pure pursuit is a function of the state alone, so the input can be
+    recovered exactly after the fact instead of being recorded during it.
+    """
+    return np.array([pure_pursuit(xi, lane_change.path_y) for xi in x])
