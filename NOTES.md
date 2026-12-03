@@ -251,3 +251,46 @@ Each run must be plotted against its own reference.
 
 Run with: python -m tests.test_pi
 Next: M14, gain-scheduled LQR.
+
+
+
+
+## M14 2026-12-02
+control/lqr.py: gain-scheduled LQR on [v, r - r_ref, integral], designed
+against the linear bicycle model with a yaw moment input, scheduled over
+5-40 m/s and interpolated.
+
+Design-model checks:
+  steady-state yaw gain matches the M2 hand calc and the M9 skidpad to 0.000%
+  integral gain = sqrt(Qz/R) = 500000 exactly, at every speed
+  all closed-loop poles real and stable, slowest -1.39 /s
+  gain spread over 5-40 m/s: lateral velocity 34x, yaw rate 1.29x, integral 1x
+  -> scheduling matters for the SIDESLIP feedback, not the yaw feedback.
+     Sideslip is the part of the car that changes most with speed; it even
+     changes sign.
+
+Tracking at 15.61 m/s: bare 6.94 -> PI 0.84 -> LQR 0.49 deg/s rms.
+42% better than the hand-tuned PI, with nothing tuned by hand.
+
+Weights mistake worth keeping: first attempt used R_MAX = 0.15 rad/s, which
+is 8.6 deg/s of yaw error declared acceptable. Got gains that tracked to 4.55
+rms, five times worse than the PI. Bryson's rule does not remove the
+judgement, it moves it somewhere visible - the diagnosis was "I said 8.6
+deg/s was fine", not "the gain was too small".
+
+*** THE FINDING ***
+PI 16.50 m/s, LQR 16.50 m/s. Identical, despite LQR tracking twice as well.
+Gave the LQR more authority:
+  max_moment  4000 -> 16.50 m/s (412 Nm/wheel)
+  max_moment  8000 -> 16.50 m/s (825)
+  max_moment 16000 -> 16.41 m/s (1451, more than the motors have)
+  max_moment 30000 -> 16.41 m/s (1451)
+Quadrupling it changes nothing. The bottleneck is not the control law, not
+the moment limit, not the motors. The torque is not becoming FORCE: at the
+limit the outside tyres have spent their grip laterally and a longitudinal
+demand on a saturated tyre is scaled straight back out by the friction
+circle. +5.7% is close to the ceiling for ANY control law on this allocator.
+That is M15.
+
+Run with: python -m tests.test_lqr
+Next: M15, control allocation under constraints. The one that should matter.
