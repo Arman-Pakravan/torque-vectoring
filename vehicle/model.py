@@ -25,9 +25,15 @@ from vehicle.chassis import wheel_to_body
 from vehicle.kinematics import slips
 
 
-def derivatives(t, state, delta, torque, mu=p.MU):
-    omega = state[6:10]
-    alpha, kappa = slips(state, omega, delta)
+def tire_state(state, delta, mu=p.MU):
+    """Everything the tyres are doing right now: slips, loads, forces.
+
+    Split out of derivatives so the allocator in M15 can ask what grip each
+    tyre has left without redoing the whole two-pass load estimate itself.
+    A real car would estimate these rather than know them - see the note in
+    control/allocation.py.
+    """
+    alpha, kappa = slips(state, state[6:10], delta)
 
     # Load transfer depends on acceleration, acceleration depends on tyre
     # force, and tyre force depends on load. One pass at static load gives an
@@ -37,6 +43,11 @@ def derivatives(t, state, delta, torque, mu=p.MU):
     fz = loads.vertical(body[:, 0].sum() / p.MASS, body[:, 1].sum() / p.MASS)
 
     fx, fy = tires.combined(alpha, kappa, fz, mu)
+    return alpha, kappa, fz, fx, fy
+
+
+def derivatives(t, state, delta, torque, mu=p.MU):
+    alpha, kappa, fz, fx, fy = tire_state(state, delta, mu)
     chassis_dot = chassis_derivatives(t, state, np.column_stack((fx, fy)), delta)
 
     # Each wheel is its own flywheel: the motor spins it up, the ground's

@@ -7,7 +7,7 @@
 import numpy as np
 
 from control import reference
-from control.allocation import naive_split
+from control.allocation import allocate
 from vehicle import params as p
 
 
@@ -25,14 +25,15 @@ class YawPI:
     n_states = 1   # the integral of the error
 
     def __init__(self, kp=150000.0, ki=300000.0, mu=p.MU, factor=1.2,
-                 max_moment=8000.0):
+                 max_moment=8000.0, allocator="naive"):
         self.kp = kp
         self.ki = ki
         self.mu = mu
         self.factor = factor
         self.max_moment = max_moment
+        self.allocator = allocator
 
-    def __call__(self, t, x, delta, z):
+    def __call__(self, t, x, delta, z, committed=None):
         r_ref = reference.yaw_rate(x[0], delta, self.mu, self.factor)
         err = float(r_ref - x[2])
 
@@ -44,4 +45,7 @@ class YawPI:
         # keeps turning for a moment after the driver has stopped asking.
         d_integral = 0.0 if (raw != mz and err * raw > 0) else err
 
-        return naive_split(mz), np.array([d_integral])
+        if committed is None:
+            committed = np.zeros(4)
+        torques = allocate(mz, x, delta, committed, self.mu, self.allocator)
+        return torques, np.array([d_integral])

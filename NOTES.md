@@ -294,3 +294,49 @@ That is M15.
 
 Run with: python -m tests.test_lqr
 Next: M15, control allocation under constraints. The one that should matter.
+
+
+
+
+
+
+## M15 2026-12-02
+control/allocation.py: constrained allocator. Minimises sum of
+(Fx_i/headroom_i)^2 subject to producing the moment and leaving net thrust
+alone. Headroom = min(friction circle sqrt(D^2 - Fy^2), motor minus what the
+speed hold already committed). Weighted least-norm with pinned-wheel
+redistribution, hand-rolled 2x2 - a QP solver would be 10x slower and this
+runs 4x per timestep.
+Falls back to the naive split exactly when nothing is saturated. In a corner
+it chooses to BRAKE THE INSIDE wheels rather than drive the saturated outside
+ones, which is what brake-based ESC does. That came out of the weighting, it
+was not programmed.
+model.py now exposes tire_state() so the allocator can read loads and lateral
+forces. Honest caveat: a real car estimates these, it does not know them.
+run.py passes the speed-hold torque to the controller as `committed`.
+
+*** CORRECTION TO M14 ***
+M14 inferred from the moment sweep that the allocator was the bottleneck.
+Built it, tested it, and on dry tarmac the inference is WRONG: +0.4 %.
+Reason: mean grip used per wheel on dry is [0.78 0.79 0.80 0.81] and all four
+are above 95 % at once 0 % of the course. One wheel is usually maxed but a
+different one each time - there is no persistently starved wheel to rescue.
+M14's measurement was consistent with the explanation but did not establish
+it, and I over-read it.
+
+Where it IS right - the benefit scales inversely with grip:
+  mu 1.00  naive 16.50 -> constrained 16.56  (+0.4 %)
+  mu 0.40  naive 10.58 -> constrained 11.20  (+5.9 %)
+
+*** THE RESULT ***
+mu-split, left dry right icy [1.0, 0.35, 1.0, 0.35]:
+  no controller   13.31 m/s
+  LQR naive       12.88 m/s   <- WORSE THAN NO CONTROLLER
+  LQR constrained 13.50 m/s
+The naive allocator commands the icy wheels torque they cannot deliver, so
+the moment that appears is not the one asked for and the controller fights
+its own actuator for the whole manoeuvre. Without constrained allocation the
+controller is worse than useless on the surface where it is needed most.
+
+Run with: python -m tests.test_allocation
+Next: M16, sliding mode.

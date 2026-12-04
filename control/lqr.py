@@ -19,7 +19,7 @@
 import numpy as np
 from scipy.linalg import solve_continuous_are
 
-from control.allocation import naive_split
+from control.allocation import allocate
 from vehicle import params as p
 
 CF = 2.0 * p.C_ALPHA_F   # axle cornering stiffness, N/rad
@@ -114,12 +114,13 @@ class YawLQR:
     n_states = 1
 
     def __init__(self, mu=p.MU, factor=1.2, max_moment=8000.0,
-                 speeds=SPEED_GRID, **weights):
+                 speeds=SPEED_GRID, allocator="naive", **weights):
         from control import reference
         self._reference = reference
         self.mu = mu
         self.factor = factor
         self.max_moment = max_moment
+        self.allocator = allocator
         self.speeds = np.asarray(speeds, dtype=float)
         self.gains = schedule(self.speeds, **weights)
 
@@ -128,7 +129,7 @@ class YawLQR:
         return np.array([np.interp(u, self.speeds, self.gains[:, i])
                          for i in range(self.gains.shape[1])])
 
-    def __call__(self, t, x, delta, z):
+    def __call__(self, t, x, delta, z, committed=None):
         u, v, r = x[0], x[1], x[2]
         r_ref = self._reference.yaw_rate(u, delta, self.mu, self.factor)
         err = float(r - r_ref)          # note the sign: the design model's
@@ -138,4 +139,7 @@ class YawLQR:
         mz = float(np.clip(raw, -self.max_moment, self.max_moment))
 
         d_integral = 0.0 if (raw != mz and err * raw < 0) else err
-        return naive_split(mz), np.array([d_integral])
+        if committed is None:
+            committed = np.zeros(4)
+        torques = allocate(mz, x, delta, committed, self.mu, self.allocator)
+        return torques, np.array([d_integral])

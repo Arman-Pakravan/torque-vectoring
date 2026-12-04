@@ -4,7 +4,10 @@
 #
 # A controller is a callable
 #
-#     controller(t, state, delta, z) -> (four extra torques, dz/dt)
+#     controller(t, state, delta, z, committed) -> (four extra torques, dz/dt)
+#
+# committed is what the speed hold has already asked each motor for, so an
+# allocator can work out how much of the motor is actually left.
 #
 # with an n_states attribute saying how many internal states it carries. Those
 # ride on the end of the state vector and go through the same integrator as
@@ -37,7 +40,7 @@ def _run(steer_of, u0, t_end, hold, dt, controller, mu):
         torque = speed_hold(x, target)
         dz = np.zeros(n)
         if controller is not None:
-            extra, dz = controller(t, x, delta, z[10:])
+            extra, dz = controller(t, x, delta, z[10:], torque)
             torque = torque + extra
         # Motors have limits, and the vectoring command does not know what the
         # speed hold already asked for. Clipping the sum is the physical truth;
