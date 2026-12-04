@@ -300,7 +300,7 @@ Next: M15, control allocation under constraints. The one that should matter.
 
 
 
-## M15 2026-12-02
+## M15 2026-12-03
 control/allocation.py: constrained allocator. Minimises sum of
 (Fx_i/headroom_i)^2 subject to producing the moment and leaving net thrust
 alone. Headroom = min(friction circle sqrt(D^2 - Fy^2), motor minus what the
@@ -340,3 +340,69 @@ controller is worse than useless on the surface where it is needed most.
 
 Run with: python -m tests.test_allocation
 Next: M16, sliding mode.
+
+
+
+
+
+
+## M16 — 2026-12-04
+control/smc.py: integral sliding mode. s = e + lam*integral(e), equivalent
+control from the bicycle model plus a switching term. Two new files, nothing
+existing touched.
+
+Verified against closed form on the design model: reaching time 0.1118 s vs
+|s0|*Izz/k = 0.1125 s, and decay after reaching 6.025 /s vs lam = 6.000.
+Finite-time reaching, as advertised.
+
+Dry, u = 15.61, naive allocation: bare 6.94, PI 0.84, LQR 0.49, SMC 0.06
+deg/s rms. NOT a win for sliding mode as such - the SMC has an Izz*rdot_ref
+feedforward and the LQR has none. Same feedforward on the LQR would close
+most of it.
+
+Chattering: sign(s) gives 345 reversals/s and 2,689,534 Nm/s of command
+travel. tanh(s/0.01) gives 2.2 and 9,843 - 273x less actuator work for
+0.06 deg/s of tracking. Error band is linear in phi over a 25x range
+(6.3 to 6.4 deg/s per unit phi), which is what the theory predicts.
+
+*** THE SNOW FAILURE ***
+mu = 0.4, u = 10.4: bare 3.23, LQR 1.22, SMC 29.17 deg/s and into the cones.
+WORSE THAN NO CONTROLLER. Cause: a linear tyre has no friction limit. At
+35.8 deg of slip the model claims 68.7 kN from an axle that has 3.8 kN at
+mu = 0.4 - out by 18x. The equivalent control spent everything cancelling a
+yaw acceleration that was not happening: peak demand 105,582 Nm against an
+8000 Nm limit, on the stop 71% of the run.
+Fix: cap the model's forces at mu*Fz. 29.17 -> 1.91 deg/s, saturation
+71% -> 2.3%, clean. Dry unchanged (0.12 -> 0.08): the cap only bites where
+the model lied.
+LESSON: sliding mode is robust to BOUNDED uncertainty. An unbounded model is
+not covered by any finite switching gain - the guarantee was never in force.
+
+Checked the obvious rival explanation and it failed: with the model bounded,
+dropping k_switch 80x (4000 -> 50) degrades tracking smoothly and stays
+clean. No cliff. The cliff was the model, not the gain.
+
+*** WRONG MU, WHICH IS WHAT THE MILESTONE WAS FOR ***
+road mu = 0.4, u = 10.4, constrained allocation:
+             believes 0.28   believes 0.40   believes 0.52
+  PI            3.33 ok         1.36 ok      9.01 CONES
+  LQR           3.62 ok         1.22 ok         2.27 ok
+  SMC           3.13 ok         1.91 ok     13.11 CONES
+The LQR survives a 30% overestimate and the SMC does not. The controller
+with the robustness theorem loses to the one with no robustness claim.
+Same cause: sliding mode is robust to the PLANT differing from the model,
+not to the REFERENCE being impossible. A wrong target is not a disturbance.
+The equivalent control inverts the model to deliver rdot_ref exactly, so the
+harder the reference is to reach the harder it pulls; the LQR is bounded-gain
+state feedback and simply gives up.
+Possible second factor: the LQR's lateral-velocity term as a sideslip damper.
+UNTESTED - M17.
+
+Speed, constrained allocation:
+  dry  LQR 16.55  SMC 16.39
+  snow LQR 11.23  SMC 11.16
+8x the tracking accuracy on dry and none of it in lap time. Third milestone
+agreeing: grip-limited, not control-limited.
+
+Run with: python -m tests.test_smc
+Next: the fault-injection pass, then M17.
