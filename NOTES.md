@@ -2,11 +2,19 @@
 Setup done. Python 3.x, venv working, smoke test plots.
 Next: M1, write the RK4 integrator and test it on a spring-mass system.
 
+
+
+
+
 ## M1 2026-11-22
 RK4 integrator in vehicle/integrator.py, validated against the analytic
 spring-mass solution. Max error 2.4e-8 m vs Euler's 0.21 m over 10 s.
 Run with: python -m tests.test_integrator
 Next: M2, vehicle parameters and sign conventions.
+
+
+
+
 
 ## M2 2026-11-23
 Vehicle params in vehicle/params.py. Mid-size EV sedan, 1800 kg, 2.85 m WB.
@@ -15,12 +23,20 @@ Hand-calculated understeer gradient = 1.452 deg/g  <-- M9 must reproduce this.
 Run with: python -m vehicle.params
 Next: M3, chassis equations driven by fake tyre forces.
 
+
+
+
+
 ## M3 2026-11-23
 Chassis in vehicle/chassis.py. State is [u, v, r, X, Y, psi].
 Six sign cases pass; moment arms recovered exactly (0.80 = t/2, 1.30 = a,
 1.55 = b), so geometry is verified too, not just signs.
 Run with: python -m tests.test_chassis
 Next: M4, slip angles and slip ratios - pure geometry, no forces.
+
+
+
+
 
 ## M4 2026-11-25
 Slip geometry in vehicle/kinematics.py. Exact checks: steer-only gives front
@@ -29,6 +45,10 @@ Yaw-only puts front and rear alpha on opposite signs - the car's natural yaw
 damping. Would catch a WHEEL_POS sign error.
 Run with: python -m tests.test_kinematics
 Next: M5, linear tyres. First milestone where the car drives itself.
+
+
+
+
 
 ## M5 2026-11-25
 Loop closed. tires.py (Fy = C_alpha * alpha), model.py ties slip -> force ->
@@ -43,6 +63,10 @@ Linear tyre is fiction above 5 deg slip: claims 2.9x mu*Fz at 14 deg.
 Run with: python -m tests.test_linear_tyres
 Next: M6, Pacejka. Give the tyre a limit.
 
+
+
+
+
 ## M6 2026-11-26/27
 Pacejka in vehicle/tires.py. D = mu*Fz so peak = available grip; B built from
 C_ALPHA so the slope at zero slip is exactly the cornering stiffness, i.e. the
@@ -56,6 +80,9 @@ Careful: r*u is NOT lateral acceleration once the car stops settling. Use
 dv + r*u. Proper constant-speed limit testing needs drive force, so M8.
 Run with: python -m tests.test_pacejka
 Next: M7, load transfer and load sensitivity.
+
+
+
 
 
 ## M7 2026-11-27
@@ -81,6 +108,9 @@ invisible while the tyres were linear.
 Run with: python -m tests.test_loads
 Next: M8, wheel dynamics and drive torque.
 
+
+
+
 ## M8 2026-11-28
 State is now 10: [u,v,r,X,Y,psi,w_FL,w_FR,w_RL,w_RR]. Inputs are a steer angle
 and four torques, which is what a real four-motor car gives you.
@@ -101,6 +131,9 @@ Run with: python -m tests.test_wheels
 Next: M9, the validation gate - skidpad and the understeer gradient.
 
 
+
+
+
 ## M9 2026-11-28  *** VALIDATION GATE PASSED ***
 Constant-radius skidpad, R = 50 m, eleven steady-state points.
 maneuvers/skidpad.py runs it; driver.py gains steer_for_radius (PI on yaw
@@ -116,6 +149,9 @@ Limit 0.878 g vs M8's 0.887 g by a completely different method.
 The plant is now validated. Anything odd from here is the controller.
 Run with: python -m tests.test_skidpad
 Next: M10, maneuver library and a path-following driver.
+
+
+
 
 
 ## M10 2026-11-28
@@ -141,6 +177,9 @@ Clean to 14.0 m/s (50 km/h), cone by 0.06 m at 16, by 1.02 m at 18.
 Peak sideslip bottoms out at 14 m/s then climbs - earliest sign of trouble.
 Run with: python -m tests.test_maneuvers
 Next: M11, find the baseline car's real edge.
+
+
+
 
 
 
@@ -174,6 +213,9 @@ Bisections use dt = 0.002, verified identical to 0.001 and half the runtime.
 Run with: python -m tests.test_baseline
 Next: M12, reference yaw rate and the error signal. Phase 3 begins.
 
+
+
+
 ## M12 2026-12-01   Phase 3 begins
 control/reference.py: the yaw rate the driver is asking for, clipped to what
 the road can give. No controller yet.
@@ -200,6 +242,9 @@ Two metrics for Phase 3 now: max clean speed (coarse) and rms yaw error
 (sensitive, moves first while tuning).
 Run with: python -m tests.test_reference
 Next: M13, PI controller and a naive torque split. First real result.
+
+
+
 
 
 
@@ -251,6 +296,8 @@ Each run must be plotted against its own reference.
 
 Run with: python -m tests.test_pi
 Next: M14, gain-scheduled LQR.
+
+
 
 
 
@@ -490,3 +537,60 @@ anchor from a hand calculation, or a measurement. Listed as open work.
 
 Run with: python -m tests.fault_injection --jobs 1 --only A,B --tests X,Y
 Next: M17.
+
+
+
+
+
+## M17 — 2026-12-06
+control/sensors.py: Sensed wraps any controller unmodified. Gyro noise
+(0.3 deg/s 1-sigma), gyro bias (1.0 deg/s), 20 ms first-order actuator lag,
+optional removal of lateral velocity. Noise pre-generated on a 100 Hz grid
+with a seeded RNG and interpolated - RK4 evaluates 4x per step and those 4
+must see one consistent signal, and a run that cannot be repeated cannot be
+compared. tau=None bypasses the lag; the first version used tau=1e-6 as a
+stand-in and made the lag stiffer than the timestep -> NaN. Now raises below
+5 ms.
+
+*** THE RANKING WAS AN ARTEFACT OF PERFECT SENSORS ***
+dry, u=15.61:      perfect  noise   bias    lag   all
+  PI                 0.84   0.84   1.29   0.85   1.30
+  LQR                0.49   0.52   1.10   0.50   1.12
+  SMC                0.06   0.21   1.00   0.10   1.03
+spread across controllers: 13.1x perfect -> 1.3x with a real gyro.
+It is the BIAS, not noise (+0.00 to +0.14) or lag (+0.01 to +0.03). Bias
+contributes +0.45 to +0.94. A controller drives MEASURED yaw rate onto the
+reference, leaving TRUE yaw rate one bias away forever. No control law beats
+it - the error it minimises is the wrong error.
+
+CORRECTION TO M16 (boundary layer): M16 concluded thinner is strictly better
+down to phi=0.002. With noise:
+  phi 0.002 (0.4 sigma): 0.01 -> 0.24 deg/s (19.1x)
+  phi 0.050 (9.5 sigma): 0.32 -> 0.34 deg/s ( 1.1x)
+Tuning below the sensor's noise floor buys nothing. M16 holds only above it.
+
+M16 HYPOTHESIS REFUTED: the LQR's wrong-mu robustness does NOT come from its
+lateral-velocity term. Removing v helps slightly (0.49->0.44 dry,
+2.27->1.49 snow). CAVEAT IN THE FILE: v=0 is a crude stand-in for a bad
+estimator and swept estimator error is non-monotone (small helps, large
+hurts). Why they are better without v is NOT established.
+
+*** THE RESULT ***
+road mu=0.40, u=10.4, 4 seeds, ONLY the noise seed differs:
+              believes 0.40 (right)      believes 0.52 (+30%)
+  PI      1.32- 1.43 (1.1x) 4/4 clean   1.34-11.34 (8.4x) 3/4 clean
+  LQR     1.17- 1.28 (1.1x) 4/4 clean   2.16- 7.70 (3.6x) 4/4 clean
+  SMC     1.89- 2.15 (1.1x) 4/4 clean   9.75-14.65 (1.5x) 0/4 clean
+Right mu: reproducible to 1.1x. Wrong mu: the PI swings 8.4x and FLIPS
+between clearing the cones and hitting them on sensor noise alone.
+A wrong friction estimate makes the car UNPREDICTABLE, which is worse than
+reliably mediocre.
+
+M16's qualitative verdict HOLDS (SMC 0/4, LQR 4/4). M16's NUMBERS do not -
+it printed LQR 2.27 as a property of the controller; the range is 2.16-7.70.
+M16's PI figure of 9.01/CONES was the unlucky draw: 3/4 clean here.
+Single runs at that operating point are not measurements. Ensembles from
+here on.
+
+Run with: python -m tests.test_robustness
+Next: M18, run_all.py and the lane-change animation.
