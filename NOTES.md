@@ -346,7 +346,7 @@ Next: M16, sliding mode.
 
 
 
-## M16 — 2026-12-04
+## M16 2026-12-04
 control/smc.py: integral sliding mode. s = e + lam*integral(e), equivalent
 control from the bicycle model plus a switching term. Two new files, nothing
 existing touched.
@@ -406,3 +406,87 @@ agreeing: grip-limited, not control-limited.
 
 Run with: python -m tests.test_smc
 Next: the fault-injection pass, then M17.
+
+
+
+
+
+## Fault injection  2026-12-04 / 12-05 / 12-06
+tests/fault_injection.py: 9 injected faults x 10 validation tests, each run
+in a subprocess with the fault monkeypatched in before import. Controller
+tests excluded - they measure control laws against the model, so a broken
+model moves their reference.
+
+Two predictions written down before the first run:
+  IZZ_20_PERCENT uncaught   : RIGHT. 0/10. No steady state in this project
+                              contains Izz, and every gate here is steady
+                              state.
+  LOAD_SENSITIVITY_OFF      : WRONG, usefully. test_pacejka DID miss it, for
+    uncaught                  exactly the predicted reason - it checks the
+                              code against the same constant the code uses.
+                              test_loads caught it with
+                                assert ay_max < p.MU * p.G
+                              which never mentions the exponent. It asserts
+                              a CONSEQUENCE, and a consequence cannot be
+                              satisfied by definition.
+
+THE RULE THIS PRODUCED: assertions about physical consequences catch faults.
+Assertions comparing the code against the code's own constants do not. The
+M7 Pacejka fix introduced exactly that tautology and it was never revisited.
+
+*** THE HARNESS WAS WRONG BEFORE THE RESULT WAS RIGHT ***
+The first matrix did not reproduce. Machine A with --jobs 2 said 7/9 caught.
+Machine B with --jobs 8 said 8/9. Three rows differed and every disagreement
+went the same way - the loaded machine saw a catch where the quiet one saw a
+miss:
+  LATERAL_TRANSFER_SIGN  2/10 -> 4/10
+  ROLL_SPLIT_IGNORED     0/10 -> 3/10
+  WHEEL_INERTIA_TENTH    3/10 -> 5/10
+All seven disputed cells were in the five SLOW tests. Not one of the five
+fast tests disagreed.
+
+Cause, in my own harness: run_one() worked out WHETHER a test failed and
+threw away HOW. A fired assertion and a timeout came back as the same X.
+Machine B runs those five tests in 831 s serially against machine A's 177 s,
+so test_skidpad takes ~275 s there uncontended against a 420 s wall - eight
+jobs on eight cores clears it. test_integrator at 4 s would need a 100x
+slowdown, which is why no fast test ever moved.
+
+So the matrix was reporting a property of the machine mixed in with a
+property of the suite. Same class of failure this whole exercise exists to
+find, in the instrument rather than the thing being measured.
+
+Fixed: cells read A (assertion) / E (crash) / T (did not finish) / . (miss).
+T is NOT scored as a catch, it is reported separately. --jobs defaults to
+half the cores with a warning above that. Cells running >3x their unloaded
+control time are flagged. Added --only and --tests to re-run a slice.
+
+RESOLVED - both machines, serial, agree cell for cell:
+  LATERAL_TRANSFER_SIGN   .  .  A  .  .    1/5
+  ROLL_SPLIT_IGNORED      .  .  .  .  .    0/5
+  WHEEL_INERTIA_TENTH     .  A  .  A  .    2/5
+No T anywhere, no machine-dependent assertion. All seven were timeouts.
+
+CONFIRMED RESULT: 7/9 caught.
+BLIND SPOTS:  ROLL_SPLIT_IGNORED 0/10, IZZ_20_PERCENT 0/10
+NEAR-BLIND:   LOAD_SENSITIVITY_OFF 1/10, LATERAL_TRANSFER_SIGN 2/10
+              Reversing lateral transfer is invisible to test_skidpad, which
+              fits K_US at low ay where transfer is small. Same reason
+              ROLL_SPLIT hides.
+
+Caveats for the report: test_integrator scores 0/9 and that is CORRECT - it
+tests RK4 against an analytic spring-mass. And 3 catches are incidental -
+WHEEL_INERTIA_TENTH was caught by test_reference's "tracking gets worse with
+speed" monotonicity check, which was not looking for it. Incidental catches
+are luck, not coverage.
+
+OPEN: neither blind spot is closed, and the reason is structural. Both
+faults change a PARAMETER. Any prediction to check the car against - the
+bicycle model's yaw natural frequency for Izz, the expected axle load split
+for the roll distribution - reads the same constant the fault changed, so
+the fault moves both sides and the assertion still holds. A wrong parameter
+can only be caught against a number from OUTSIDE the model: a hardcoded
+anchor from a hand calculation, or a measurement. Listed as open work.
+
+Run with: python -m tests.fault_injection --jobs 1 --only A,B --tests X,Y
+Next: M17.
