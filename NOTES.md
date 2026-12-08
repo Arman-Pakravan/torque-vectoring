@@ -542,7 +542,7 @@ Next: M17.
 
 
 
-## M17 — 2026-12-06
+## M17 2026-12-06
 control/sensors.py: Sensed wraps any controller unmodified. Gyro noise
 (0.3 deg/s 1-sigma), gyro bias (1.0 deg/s), 20 ms first-order actuator lag,
 optional removal of lateral velocity. Noise pre-generated on a 100 Hz grid
@@ -594,3 +594,54 @@ here on.
 
 Run with: python -m tests.test_robustness
 Next: M18, run_all.py and the lane-change animation.
+
+
+
+
+
+
+## M18 2026-12-06
+run_all.py (repo root) + maneuvers/animate.py. Seven figures and a GIF into
+figures/. 648 s end to end. --only N,M for sections, --no-gif, --list.
+
+Rule: every figure regenerates from live simulation, same simulate() and
+same timestep as the tests. Nothing cached, nothing hardcoded. The tyre
+panels tile the sweep to (N,4) so tires.combined broadcasts and column 0 is
+a real tyre - re-deriving the curve in plotting code would let the figure
+and the model drift apart.
+Deliberately does NOT re-run the test suite: most test simulations exist to
+support an assertion, not to draw anything. Correctness in tests, pictures
+here.
+
+*** FIG 5 CAUGHT A REAL THING ***
+First draft left the controller on its default mu=1.0 and the constrained
+allocator came out WORST, contradicting M15. Not a regression - M15 passes
+mu=0.35, the icy value. Kept both as bars:
+  no controller                 13.31 m/s
+  naive split (believes 0.35)   12.88 m/s
+  constrained (believes 0.35)   13.50 m/s
+  constrained (believes 1.00)   12.69 m/s  <- worst of the four
+A constrained allocator is only as good as its grip estimate. Told the road
+is dry it hands torque to wheels that have none - the naive failure with
+extra steps. Ties M15 to M17's wrong-mu result. Figure asserts all three
+relations so it cannot drift from the claim.
+
+BUG CAUGHT BY ABSURDITY: p.K_US is stored in rad/g. Compared a degrees
+figure against it and got a 5761% error. Correct answer 2.22%.
+
+HONEST PANEL: combined-slip shows vertical runs, not a friction ellipse.
+That IS the model - tires.combined computes each direction independently and
+couples them only when the circle binds, as its own docstring says. Titled
+"independent until the circle binds (a known simplification)" rather than
+smoothed over.
+
+ANIMATION: two cars at 16.5 m/s, between the bare car's 15.61 limit (M11)
+and the controlled car's 16.56 (M15), so the margin shown is real. Stacked
+lanes, not overlaid - both follow the same reference and overlay as one car.
+The red X marks the offending BODY CORNER at the moment it crossed a gate,
+not the CG: the car yaws through the swerve so the striking corner is metres
+from the centre. 130 frames, 2.9 MB. run_all.py asserts the bare car hits
+and the controlled one does not, so the GIF cannot stop matching its caption.
+
+Run with: python run_all.py
+Next: M19, README and report.
