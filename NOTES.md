@@ -698,7 +698,7 @@ section when it exists.
 
 
 
-## M20 2026-12-09
+## M20 2026-12-10
 control/observer.py: four observers behind one interface. Kinematic
 (integrate a_y - r*u), model (steady-state identity), fused complementary
 filter with accelerometer bias as a state, plus true/zero reference cases.
