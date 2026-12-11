@@ -645,3 +645,94 @@ and the controlled one does not, so the GIF cannot stop matching its caption.
 
 Run with: python run_all.py
 Next: M19, README and report.
+
+
+## M19 2026-12-07/08
+README.md at the repo root, plus cleanup. Deleted smoke_test.py, the M0
+scaffold, dead since week one.
+
+*** A WRONG NUMBER IN MY OWN DRAFT ***
+First version of the headline table claimed the controller bought +14% on
+snow: 9.83 -> 11.23 m/s. Those are two different surfaces. 9.83 is the bare
+car at mu=0.35 (M11) and 11.23 is the controlled car at mu=0.40 (M16).
+Measured the missing number: bare car at mu=0.40 is 10.84 m/s, so the real
+gain is +3.6%, not +14%.
+Caught by noticing the comparison, not by anything failing. No test covers
+the README, which is the point - prose is the least verified artifact in the
+repo and the easiest place to overstate a result.
+
+That correction forced a better headline. The old draft apologised for the
+speed numbers before anyone had attacked them. The speed gains ARE small and
+that is a RESULT: the course is grip-limited, not control-limited, which M14,
+M15 and M16 each concluded independently. Reordered the table to lead with
+what the controller actually buys - an order of magnitude of tracking
+accuracy and a failed FMVSS 126 run turning into a passed one.
+
+STRUCTURE: GIF, headline numbers, block diagram, model, validation,
+controllers, then the three results worth reading. Two sections most
+portfolio READMEs do not have - "Where I was wrong" (five documented
+self-corrections with the measurement that forced each) and "Testing the
+tests" (the fault injection, including that the harness had the same class
+of bug it was built to find).
+
+Benchmarked against my banking-fraud-pipeline README as a bar. Took the
+block diagram and the stack table from it. Did NOT take CI: that repo's
+thesis was that the engineering IS the deliverable, so a green badge carried
+weight there. Here the deliverable is the physics, and the controller tests
+are too slow to gate a push without carving out the interesting half. A
+badge proving 10 of 16 test files pass is a weak version of someone else's
+strength.
+Mermaid block diagram renders natively on GitHub. Verified.
+
+GITIGNORE BUG: .gitignore line 3 was `figures/`, written at M0 when figures
+were scratch output. They are deliverables now. Every image in the README
+rendered as a broken icon on the first push. Removed the line and committed
+the eight files, 3.5 MB, mostly the GIF.
+
+Rewrote once for voice: cut 39 em-dashes to 0, added first person, dropped
+the aphorism that was closing every section.
+
+STILL OPEN: the hand-drawn ISO 8855 sign-conventions sketch, deferred from
+M2 to this milestone and still not done. Goes in docs/ and into the model
+section when it exists.
+
+
+
+## M20 2026-12-09
+control/observer.py: four observers behind one interface. Kinematic
+(integrate a_y - r*u), model (steady-state identity), fused complementary
+filter with accelerometer bias as a state, plus true/zero reference cases.
+sensors.py gains a lateral accelerometer and carries observer states.
+Accelerometer identity verified to 1e-9: it reads Fy/m = vdot + r*u.
+
+OPEN-LOOP rms error in v [m/s]:
+                 zero   kinematic   model   fused
+  dry  15.61    0.187      0.529    0.190   0.119
+  snow 10.40    0.161      0.371    0.248   0.186
+
+1. Kinematic is WORSE THAN ASSUMING ZERO. Dominant drift is not the
+   accelerometer bias (0.10 m/s^2) but the gyro bias through r*u (0.27).
+2. Model looks worthless on dry and is not broken: zero-sideslip speed is
+   15.67 m/s and the lane change runs at 15.61, 0.4% away. The model
+   correctly says v~0 there and so does doing nothing. The manoeuvre used
+   since M10 is the worst possible speed for testing a sideslip estimator.
+3. Fused: -36% on dry, +16% WORSE on snow. The model term is a linear
+   steady-state identity and the rear tyres are saturated. Third time a
+   linear tyre model has failed exactly where it matters: M16, M17, M20.
+
+*** CLOSED LOOP, snow, 4 seeds ***
+  LQR true  1.20 1.17 1.28 1.19   4/4   1.1x
+  LQR zero  0.98 0.97 1.02 1.02   4/4   1.0x
+  LQR fused 1.11 0.94 0.97 1.00   4/4   1.2x
+  SMC true  2.15 1.89 1.89 2.11   4/4   1.1x
+  SMC zero  1.65 1.60 1.83 1.73   4/4   1.1x
+  SMC fused 13.13! 1.03 1.28 1.43 3/4  12.8x
+The estimate makes the SMC better than either alternative on 3 seeds of 4
+(median 1.35 vs 1.69 zero, 2.00 true) and puts the fourth into the cones.
+BETTER MEDIAN, NEW TAIL. Wrong trade for a safety function. 4 seeds cannot
+size the tail and the test says so. The LQR does not do this.
+
+A single run would have shown "estimator is great" or "estimator is broken"
+depending on the seed. M17 is the only reason ensembles were run.
+
+Run with: python -m tests.test_observer

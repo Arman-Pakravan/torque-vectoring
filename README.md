@@ -29,6 +29,7 @@ turned out to be the sensor.
 | Understeer gradient vs hand calculation | **within 2.2%** |
 | Injected faults caught by the test suite | **7 of 9** |
 | Controller spread, perfect sensors vs real gyro | **13.1× → 1.3×** |
+| Sideslip estimate vs assuming none, dry | **0.187 → 0.119 m/s** rms |
 
 The speed gains are small, and that is a result rather than a disappointment.
 This course is limited by the grip available, not by how well yaw rate is held.
@@ -120,7 +121,7 @@ The hollow points are excluded deliberately. `δ = L/R + K·a_y/g` falls out of
 linear tyres, so fitting through the nonlinear bend near the limit would report
 a gradient the car only has when it is nearly sliding.
 
-Fifteen test files behind that, each checking something against a closed form
+Sixteen test files behind that, each checking something against a closed form
 or an independent calculation rather than against the code's own constants.
 That distinction turns out to matter a lot, and there is a section on it below.
 
@@ -282,6 +283,70 @@ machines disagreed on seven cells before I caught it.
 
 ---
 
+## Estimating the state nobody can measure
+
+If the controller needs lateral velocity and no car has a sensor for it, the
+real question is what happens when you *estimate* it. Two ways to do that, each
+wrong somewhere different.
+
+**Kinematic.** An accelerometer at the centre of gravity reads `v̇ + r·u`.
+Rearrange and integrate. No vehicle model, correct at any slip angle on any
+surface, and it drifts, because bias integrates.
+
+**Model-based.** In a steady corner the rear axle force pins lateral velocity
+to yaw rate and speed alone: `v = r·(b − m·a·u²/(L·C_r))`. Never drifts. Wrong
+during transients and wrong again at the limit, because it assumes linear tyres.
+
+So I fused them: accelerometer for the fast motion, model to hold the drift
+down, accelerometer bias estimated as a third state.
+
+![Sideslip estimators](figures/08_observer.png)
+
+| rms error in lateral velocity | assume v = 0 | kinematic | model | fused |
+|---|---|---|---|---|
+| Dry, 15.61 m/s | 0.187 | 0.529 | 0.190 | **0.119** |
+| Snow μ=0.4, 10.4 m/s | **0.161** | 0.371 | 0.248 | 0.186 |
+
+**The kinematic estimator is worse than assuming no sideslip at all.** The
+dominant drift term isn't even the accelerometer: a 1 °/s gyro bias enters
+through `r·u` as 0.27 m/s², nearly three times the accelerometer's own 0.10.
+
+**The model-based one looks worthless on the dry run, and it isn't broken.**
+That manoeuvre sits 0.4% away from this car's zero-sideslip speed of 15.67 m/s,
+where the model correctly says `v ≈ 0` and so does doing nothing. The course I'd
+been using since M10 turned out to be the single worst speed for evaluating a
+sideslip estimator, entirely by coincidence.
+
+**The fused one beats assuming zero by 36% on dry and loses to it by 16% on
+snow**, because the model term inside it is a linear identity and the rear
+tyres are saturated. That's the third time a linear tyre model has failed in
+exactly the place where the thing it's being asked about matters most.
+
+### A better estimate is not a better car
+
+Feeding the estimate to the controllers instead of the truth, on snow, four
+noise seeds each:
+
+```
+  LQR true  :   1.20   1.17   1.28   1.19   clean 4/4   spread  1.1x
+  LQR zero  :   0.98   0.97   1.02   1.02   clean 4/4   spread  1.0x
+  LQR fused :   1.11   0.94   0.97   1.00   clean 4/4   spread  1.2x
+  SMC true  :   2.15   1.89   1.89   2.11   clean 4/4   spread  1.1x
+  SMC zero  :   1.65   1.60   1.83   1.73   clean 4/4   spread  1.1x
+  SMC fused :  13.13!   1.03   1.28   1.43   clean 3/4   spread 12.8x
+```
+
+The sliding mode controller with an estimate is **better than either
+alternative on three seeds out of four** — median 1.35 against 1.69 for
+assuming zero and 2.00 for the truth. The fourth hits the cones.
+
+Better median, new tail. For something that is nominally a safety function
+that is the wrong way round, and four seeds is nowhere near enough to say how
+often it happens. The LQR does not do this, which points at the controller
+that inverts a model to decide what to do.
+
+---
+
 ## Stack
 
 | | |
@@ -291,9 +356,10 @@ machines disagreed on seven cells before I caught it.
 | Tyres | Pacejka Magic Formula, friction circle, load sensitivity |
 | Control | PI with anti-windup · gain-scheduled LQR (`solve_continuous_are`) · integral sliding mode |
 | Allocation | Weighted least-norm with active-set redistribution |
+| Estimation | Complementary filter for sideslip, with bias state |
 | Conventions | ISO 8855 |
 | Manoeuvres | ISO 3888-2 double lane change · FMVSS 126 sine-with-dwell · 50 m skidpad |
-| Verification | 15 test files · 9-fault injection harness |
+| Verification | 16 test files · 9-fault injection harness |
 
 The Riccati solve is SciPy. Everything else is written from scratch: tyres,
 chassis, integrator, allocator, sensor models. The point was to understand the
@@ -319,9 +385,9 @@ parameter changes, the figures change with it.
 ```
 vehicle/     params, RK4, chassis, slip kinematics, load transfer, Pacejka
 control/     reference yaw rate, PI, gain-scheduled LQR, sliding mode,
-             allocation, sensor and actuator models
+             allocation, sensor models, sideslip observer
 maneuvers/   ISO 3888-2 course, skidpad, driver models, simulation rig, animation
-tests/       15 test files plus the fault-injection harness
+tests/       16 test files plus the fault-injection harness
 run_all.py   regenerates figures/
 NOTES.md     every milestone, including what broke and what it cost
 ```
@@ -334,9 +400,12 @@ NOTES.md     every milestone, including what broke and what it cost
   is quasi-static.
 - No tyre relaxation length, so lateral force responds to slip angle instantly.
 - Combined slip couples the two force directions only at the friction limit.
-- Full state feedback, no estimator. The sensor section establishes that lateral
-  velocity is unmeasurable and quantifies what ignoring it costs. Estimating it
-  properly is the obvious next piece of work.
+- The lateral velocity estimator is a complementary filter around a linear
+  steady-state identity, so it degrades exactly where sideslip matters. A
+  nonlinear observer, or one that estimates tyre forces rather than assuming
+  them, is the obvious next piece of work.
+- Four noise seeds is enough to show the sliding mode controller has a tail
+  with the estimator attached. It is nowhere near enough to size that tail.
 - No real vehicle data. Every parameter is a plausible mid-size EV sedan figure.
   The absolute numbers are indicative; the comparisons between controllers on
   the same model are the part worth reading.

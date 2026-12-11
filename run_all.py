@@ -394,6 +394,40 @@ def fig_robustness():
     _save(fig, "07_robustness.png")
 
 
+# ------------------------------------------------------------------- 8 ---
+def fig_observer():
+    """How well the sideslip estimators do, on both surfaces.
+
+    Open loop only, two runs. The closed-loop ensembles belong in a table -
+    twenty-four runs to draw a scatter nobody reads is a bad trade, and the
+    numbers are in the README already.
+    """
+    from tests.test_observer import measurements, score
+    from control.observer import (FusedObserver, KinematicObserver,
+                                  ModelObserver, ZeroObserver)
+
+    built = [ZeroObserver(), KinematicObserver(), ModelObserver(),
+             FusedObserver()]
+    fig, ax = plt.subplots(1, 2, figsize=(13, 4.4))
+    for a, (mu, u, label) in zip(ax, ((1.0, U_DRY, "Dry, 15.61 m/s"),
+                                      (0.4, U_SNOW, "Snow, 10.4 m/s"))):
+        t, x, r_meas, a_meas = measurements(mu, u)
+        a.plot(t, x[:, 1], "k-", lw=2.2, label="true")
+        for obs in built:
+            if obs.name == "v = 0":
+                continue
+            est, rms, _ = score(obs, t, x, r_meas, a_meas)
+            a.plot(t, est, lw=1.3, label=f"{obs.name} ({rms:.3f})")
+            print(f"    {label:16s} {obs.name:10s} rms {rms:.3f}")
+        a.set_xlabel("Time [s]")
+        a.set_ylabel("Lateral velocity [m/s]")
+        a.set_ylim(-1.6, 1.6)
+        a.set_title(f"{label}  (rms error in brackets)")
+        a.legend(fontsize=8)
+        a.grid(True, alpha=0.3)
+    _save(fig, "08_observer.png")
+
+
 FIGURES = {
     1: ("the course and where the bare car runs out of room", fig_course),
     2: ("the tyre model", fig_tyres),
@@ -402,6 +436,7 @@ FIGURES = {
     5: ("mu-split allocation", fig_allocation),
     6: ("sliding mode: chattering and the snow failure", fig_sliding_mode),
     7: ("sensors, and the wrong-mu lottery", fig_robustness),
+    8: ("how well the sideslip estimators do", fig_observer),
 }
 
 

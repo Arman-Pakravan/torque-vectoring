@@ -34,8 +34,26 @@ from vehicle import params as p
 GYRO_NOISE = np.radians(0.3)    # rad/s, one sigma
 GYRO_BIAS = np.radians(1.0)     # rad/s, constant offset
 V_NOISE = 0.10                  # m/s, on the lateral velocity estimate
+ACCEL_NOISE = 0.05              # m/s^2, one sigma on the lateral accelerometer
+ACCEL_BIAS = 0.10               # m/s^2, constant offset - the one that drifts
 ACTUATOR_TAU = 0.020            # s, first order lag on motor torque
 NOISE_RATE = 100.0              # Hz, bandwidth of the generated noise
+
+
+def lateral_accel(state, delta, mu=p.MU):
+    """What an accelerometer at the centre of gravity actually reads.
+
+    Specific force, not acceleration. In the planar model the chassis has
+    vdot = Fy/m - r*u, so the instrument reads vdot + r*u = Fy/m, the total
+    lateral tyre force over mass. No roll in this model, so no gravity
+    component leaks in - on a real car that term is the first thing that
+    ruins a sideslip estimate.
+    """
+    from vehicle.chassis import wheel_to_body
+    from vehicle.model import tire_state
+    _, _, _, fx, fy = tire_state(state, delta, mu)
+    body = wheel_to_body(np.column_stack((fx, fy)), delta)
+    return float(body[:, 1].sum() / p.MASS)
 
 
 def noise_track(duration=60.0, rate=NOISE_RATE, seed=0):
@@ -82,12 +100,20 @@ class Sensed:
 
     def __init__(self, inner, gyro_noise=GYRO_NOISE, gyro_bias=GYRO_BIAS,
                  v_noise=0.0, v_available=True, tau=ACTUATOR_TAU,
-                 seed=0, duration=60.0):
+                 seed=0, duration=60.0, observer=None,
+                 accel_noise=ACCEL_NOISE, accel_bias=ACCEL_BIAS):
         self.inner = inner
         self.gyro_noise = gyro_noise
         self.gyro_bias = gyro_bias
         self.v_noise = v_noise
         self.v_available = v_available
+        # With an observer attached, lateral velocity comes from the estimate
+        # rather than from the state vector, and v_noise / v_available stop
+        # applying - the estimate is whatever the filter makes of the
+        # measurements it is given, errors included.
+        self.observer = observer
+        self.accel_noise = accel_noise
+        self.accel_bias = accel_bias
         # tau = None or 0 bypasses the lag entirely rather than modelling a
         # very fast one. A first order lag is integrated at the simulation
         # step, so asking for a time constant near that step makes the lag
@@ -102,9 +128,13 @@ class Sensed:
         self.tau = tau
         # Four lag states, one per motor, carried on the end of whatever the
         # inner controller already keeps - and none at all if there is no lag.
-        self.n_states = inner.n_states + (4 if self.lagged else 0)
+        # State layout: [inner | four lag states | observer]
+        self.n_lag = 4 if self.lagged else 0
+        self.n_obs = observer.n_states if observer is not None else 0
+        self.n_states = inner.n_states + self.n_lag + self.n_obs
         self._r_track = noise_track(duration, seed=seed)
         self._v_track = noise_track(duration, seed=seed + 991)
+        self._a_track = noise_track(duration, seed=seed + 1783)
         # The rig and the tests reach for these on whatever they are given.
         self.factor = getattr(inner, "factor", 1.0)
         self.mu = getattr(inner, "mu", p.MU)
@@ -124,7 +154,20 @@ class Sensed:
 
     def __call__(self, t, x, delta, z, committed=None):
         n = self.inner.n_states
+        z_lag = np.asarray(z[n:n + self.n_lag], dtype=float)
+        z_obs = np.asarray(z[n + self.n_lag:], dtype=float)
         seen = self.measure(t, x)
+
+        if self.observer is None:
+            d_obs = np.zeros(0)
+        else:
+            ay = (lateral_accel(x, delta, self.mu) + self.accel_bias
+                  + self.accel_noise * _read(self._a_track, t))
+            # The filter only ever sees measured signals. v_true is passed
+            # through so TruthObserver can hand it straight back for the
+            # reference case; no estimator below it touches that argument.
+            seen[1] = self.observer.estimate(z_obs, seen[2], x[0], x[1])
+            d_obs = self.observer.derivatives(z_obs, ay, seen[2], x[0], x[1])
 
         # The controller reasons entirely about what it can see. That
         # includes the allocator - M15's headroom calculation runs off the
@@ -132,8 +175,7 @@ class Sensed:
         # would happen on a car.
         commanded, inner_dz = self.inner(t, seen, delta, z[:n], committed)
         if not self.lagged:
-            return commanded, np.atleast_1d(inner_dz)
+            return commanded, np.concatenate((np.atleast_1d(inner_dz), d_obs))
 
-        delivered = np.asarray(z[n:], dtype=float)
-        d_lag = (np.asarray(commanded, dtype=float) - delivered) / self.tau
-        return delivered, np.concatenate((np.atleast_1d(inner_dz), d_lag))
+        d_lag = (np.asarray(commanded, dtype=float) - z_lag) / self.tau
+        return z_lag, np.concatenate((np.atleast_1d(inner_dz), d_lag, d_obs))
